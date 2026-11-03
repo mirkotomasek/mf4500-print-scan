@@ -7,7 +7,7 @@ CFLAGS   ?= -O2 -Wall -Wextra -Wno-unused-parameter
 VENDOR = vendor/jbigkit/jbig.c vendor/jbigkit/jbig_ar.c
 SRCS   = src/rastertoufr2lt.c src/ufr2lt.c src/device.c
 
-all: rastertoufr2lt mfnpscan
+all: rastertoufr2lt mfnpscan duplexmerge
 
 rastertoufr2lt: $(SRCS) src/ufr2lt.h src/device.h $(VENDOR)
 	$(CC) $(ARCHS) -O2 -w -c vendor/jbigkit/jbig.c -o jbig.o
@@ -18,11 +18,17 @@ rastertoufr2lt: $(SRCS) src/ufr2lt.h src/device.h $(VENDOR)
 mfnpscan: src/mfnpscan.c
 	$(CC) $(ARCHS) $(CFLAGS) -o $@ src/mfnpscan.c
 
+duplexmerge: tools/duplexmerge.swift app/Duplex.swift
+	swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14 -o $@-arm64 tools/duplexmerge.swift app/Duplex.swift
+	swiftc -O -swift-version 5 -parse-as-library -target x86_64-apple-macos14 -o $@-x86_64 tools/duplexmerge.swift app/Duplex.swift
+	lipo -create $@-arm64 $@-x86_64 -output $@
+	rm -f $@-arm64 $@-x86_64
+
 test: rastertoufr2lt
 	./test/run-tests.sh
 
 
 clean:
-	rm -f rastertoufr2lt mfnpscan *.o
+	rm -f rastertoufr2lt mfnpscan duplexmerge *.o
 
 .PHONY: all test clean

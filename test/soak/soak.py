@@ -3,7 +3,8 @@
 """Soak test: runs the SOAK build of the app (test/soak/build.sh) against a fake
 MF4700 (fakeprinter.py) for a while. It prints and scans continuously, injects
 faults (AirPrint server and scan listener crashes, printer, SNMP and scanner
-outages, paper jams, refused registrations), checks every job and scan against
+outages, paper jams, refused registrations), has the app combine a two-sided pair
+over and over (Two-Sided Scan), checks every job, scan and combination against
 the app's log, and samples the resource use of the whole process tree.
   python3 test/soak/soak.py [--minutes 60] [--leaks] [--out DIR]
 Exit status 0 when every check passed."""
@@ -88,7 +89,7 @@ class Soak:
         self.log = LogWatch(LOG)
         self.stop = False
         self.lock = threading.Lock()
-        self.results = {"jobs": [], "scans": [], "faults": [], "problems": []}
+        self.results = {"jobs": [], "scans": [], "faults": [], "problems": [], "two_sided": []}
         self.job_in_flight = False
         self.scan_in_flight = False
         self.samples = []
@@ -120,6 +121,28 @@ class Soak:
             subprocess.run([MKRASTER, "pwg", media, path] + [pgm] * pages, check=True, capture_output=True)
             self.rasters[name] = (path, pages)
 
+    def make_two_sided(self):
+        """A stack of 6 sheets with text on both sides, scanned in two passes: the
+        fronts, then the backs turned top to bottom (upside down), written second."""
+        d = os.path.join(self.out, "two-sided")
+        subprocess.run(["rm", "-rf", d], check=True)
+        os.makedirs(d)
+        self.two_sided_dir = d
+        self.two_sided = []
+        for side in ("front", "back"):
+            pages = []
+            for sheet in range(6):
+                lines = [f"Soak test sheet {sheet + 1}, {side} side, line {k + 1}: the quick brown fox jumps"
+                         for k in range(12)]
+                text = "BT /F1 15 Tf 56 770 Td 24 TL " + " ".join(f"({l}) '" for l in lines) + " ET"
+                if side == "back":
+                    text = f"q -1 0 0 -1 595 842 cm {text} Q"
+                pages.append(text.encode())
+            path = os.path.join(d, side + ".pdf")
+            write_pdf(path, pages)
+            self.two_sided.append(path)
+            time.sleep(1.1)                  # the backs are scanned later: creation order matters
+
     def clean(self):
         subprocess.run(["pkill", "-f", f"{NAME}.app/Contents/MacOS/"], capture_output=True)
         time.sleep(1)
@@ -131,7 +154,9 @@ class Soak:
                    TSAN_OPTIONS="halt_on_error=0 second_deadlock_stack=1")
         self.stderr = open(os.path.join(self.out, "app-stderr.txt"), "w")
         self.app = subprocess.Popen([self.app_bin, "-PrinterURI", "socket://127.0.0.1:19100", "-ScanComputerName", "Soak-Mac",
-                                     "-SoakPanelToggle", str(self.args.panel_toggle)],
+                                     "-SoakPanelToggle", str(self.args.panel_toggle),
+                                     "-SoakTwoSided", str(self.args.two_sided),
+                                     "-SoakTwoSidedFront", self.two_sided[0], "-SoakTwoSidedBack", self.two_sided[1]],
                                     env=env, stdout=self.stderr, stderr=subprocess.STDOUT)
         self.say(f"app pid {self.app.pid}")
 
@@ -278,6 +303,44 @@ class Soak:
                 self.problem(f"scan {k}: expected {pages} pages, saved {got} ({end[1][-80:]})")
             if fault in ("jam", "freeze", "drop") and got != pages - 1:
                 self.problem(f"scan {k} ({fault}): expected {pages - 1} saved pages, got {got}")
+
+    def two_sided_loop(self):
+        """Each step of the app's Two-Sided Scan (open and drop, turn, swap, close):
+        the combination saved, its pages, what became of the backs, no stray files."""
+        expect = {0: "back sides were upside down: turned right way up",
+                  1: "back sides as scanned", 2: "back sides as scanned"}
+        since = self.t0
+        while not self.stop:
+            step = self.log.wait(r"app: soak: two-sided step (\d)", since, 5)
+            if not step:
+                continue
+            since = step[0] + 0.001
+            k = int(re.search(r"step (\d)", step[1]).group(1))
+            if k == 3:
+                continue
+            end = self.log.wait(r"app: Two-sided scan (saved|failed)", step[0] - 0.5, 90)
+            res = {"step": k, "secs": end and end[0] - step[0], "line": end and end[1]}
+            self.results["two_sided"].append(res)
+            if not end:
+                self.problem(f"two-sided step {k}: no outcome in the log")
+                continue
+            m = re.search(r"saved: (.*) \((\d+) pages; (.*)\)$", end[1])
+            if not m:
+                self.problem(f"two-sided step {k}: {end[1][-120:]}")
+                continue
+            path, pages, backs = m.group(1), int(m.group(2)), m.group(3)
+            if pages != 12:
+                self.problem(f"two-sided step {k}: {pages} pages, expected 12")
+            if backs != expect[k]:
+                self.problem(f"two-sided step {k}: “{backs}”, expected “{expect[k]}”")
+            if not os.path.isfile(path) or os.path.getsize(path) < 1000:
+                self.problem(f"two-sided step {k}: {path} missing or empty")
+            if k == 2 and os.path.exists(path):
+                os.remove(path)              # the next pair is written under the same name
+            stray = [f for f in os.listdir(self.two_sided_dir) if f not in ("front.pdf", "back.pdf")
+                     and not (k < 2 and f == os.path.basename(path))]
+            if stray:
+                self.problem(f"two-sided step {k}: stray files {stray}")
 
     # -------------------------------------------------------------- faults --
     def recent_fault(self, kinds, secs):
@@ -431,6 +494,7 @@ class Soak:
         self.t0 = now()
         self.make_rasters()
         self.clean()
+        self.make_two_sided()
         self.p.start()
         threading.Thread(target=self.log.run, daemon=True).start()
         self.launch()
@@ -441,7 +505,7 @@ class Soak:
         if not self.advertised():
             self.problem("the AirPrint printer is not advertised (Bonjour) at start")
         threads = [threading.Thread(target=f, daemon=True)
-                   for f in (self.sampler, self.printer_loop, self.scan_loop, self.fault_loop)]
+                   for f in (self.sampler, self.printer_loop, self.scan_loop, self.fault_loop, self.two_sided_loop)]
         for th in threads:
             th.start()
         end = self.t0 + self.args.minutes * 60
@@ -497,13 +561,16 @@ class Soak:
         cpu = [(b["t"] - a["t"], b["app_cpu"] - a["app_cpu"]) for a, b in zip(s, s[1:]) if b["app_cpu"] >= a["app_cpu"]]
         cpu_pct = [100 * c / 1000 / dt for dt, c in cpu if dt > 0]
         hb = [b[0] - a[0] for a, b in zip(self.log.heartbeats, self.log.heartbeats[1:])]
-        jobs, scans = self.results["jobs"], self.results["scans"]
+        jobs, scans, two = self.results["jobs"], self.results["scans"], self.results["two_sided"]
+        secs = [x["secs"] for x in two if x["secs"] is not None]
         lines = [
             f"soak: {(s[-1]['t'] if s else 0) / 60:.1f} min, {len(s)} samples",
             f"jobs: {len(jobs)} submitted, {sum(j['ok'] for j in jobs)} done, printer got {len(self.p.jobs)} "
             f"({sum(j['valid'] for j in self.p.jobs)} valid, {sum(j['impressions'] for j in self.p.jobs)} impressions)",
             f"scans: {len(scans)} requested; outcomes: "
             + ", ".join(f"{k}={sum(1 for x in scans if (x['fault'] or 'ok') == k)}" for k in ("ok", "jam", "freeze", "drop", "cancel")),
+            f"two-sided: {len(two)} combinations, {sum(1 for x in two if x['line'] and 'saved' in x['line'])} saved, "
+            f"seconds mean {statistics_mean(secs):.1f} max {max(secs, default=0):.1f}",
             f"scanner: {self.p.polls} polls, {self.p.registrations} registrations, {self.p.events_sent} events, "
             f"{self.p.sessions} sessions, {self.p.pages_sent} pages",
             "faults: " + ", ".join(f"{k}×{sum(1 for _, x in self.results['faults'] if x == k)}"
@@ -537,6 +604,28 @@ class Soak:
         self.failed = bool(self.results["problems"]) or tsan > 0
 
 
+def write_pdf(path, contents):
+    """A PDF of A4 pages, each drawn by its content stream, in Helvetica."""
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % (4 + 2 * i) for i in range(len(contents))),
+                                                         len(contents)),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for i, content in enumerate(contents):
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> "
+                    b"/Contents %d 0 R >>" % (5 + 2 * i))
+        objs.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content))
+    out, offsets = b"%PDF-1.4\n", []
+    for k, obj in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (k, obj)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % off for off in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    with open(path, "wb") as f:
+        f.write(out)
+
+
 def statistics_mean(v):
     return sum(v) / len(v) if v else 0.0
 
@@ -554,6 +643,7 @@ if __name__ == "__main__":
     ap.add_argument("--leaks", action="store_true", help="run leaks(1) on the app every 15 minutes")
     ap.add_argument("--panel-toggle", type=float, default=120, help="open/close the hidden panel every N s")
     ap.add_argument("--kill-every", type=float, default=300, help="kill the AirPrint server every N s")
+    ap.add_argument("--two-sided", type=float, default=20, help="a Two-Sided Scan step every N s (0: none)")
     ap.add_argument("--build", default=os.path.join(ROOT, "build", "soak"), help="where test/soak/build.sh put the app")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "soak", "run"))
     args = ap.parse_args()

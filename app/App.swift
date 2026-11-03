@@ -184,10 +184,11 @@ final class PanelWindow: NSObject, NSWindowDelegate {
         return host
     }
 
-    /// Closed (not minimized): leave the Dock, keep the menu-bar icon. The views go
-    /// too, so nothing is redrawn while the panel isn't shown.
+    /// Closed (not minimized): leave the Dock (unless Two-Sided Scan is open), keep
+    /// the menu-bar icon. The views go too, so nothing is redrawn while the panel
+    /// isn't shown.
     func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        if !TwoSidedWindow.shared.isOpen { NSApp.setActivationPolicy(.accessory) }
         window?.contentView = nil
         DispatchQueue.main.async { Bridge.shared.schedulePoll() }   // back to the slower polls
     }
@@ -203,6 +204,7 @@ final class PanelWindow: NSObject, NSWindowDelegate {
     }
 
     var isVisible: Bool { window?.isVisible == true }
+    var isOpen: Bool { isVisible || window?.isMiniaturized == true }
 
     #if SOAK
     func close() { window?.close() }
@@ -278,6 +280,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         if m.canCancel { action("Cancel Scan") { ScanController.shared.cancelScan() } }
         if let url = ScanController.shared.lastScan { action("Open Last Scan") { NSWorkspace.shared.open(url) } }
+        action("Two-Sided Scan…") { TwoSidedWindow.shared.show() }
         action("Show \(printerName)") { PanelWindow.shared.show() }
         action("Printers & Scanners…") { openPrinterSettings() }
         menu.addItem(.separator())
@@ -385,6 +388,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PanelWindow.shared.show()
             Timer.scheduledTimer(withTimeInterval: toggle, repeats: true) { _ in
                 if PanelWindow.shared.isVisible { PanelWindow.shared.close() } else { PanelWindow.shared.show() }
+            }
+        }
+        // -SoakTwoSided N: every N seconds a step with the (invisible) Two-Sided Scan
+        // window: open it and drop -SoakTwoSidedFront and -SoakTwoSidedBack (together,
+        // or one on each pass), turn the backs, swap the passes, close it
+        let twoSided = UserDefaults.standard.double(forKey: "SoakTwoSided")
+        if twoSided > 0, let front = UserDefaults.standard.string(forKey: "SoakTwoSidedFront"),
+           let back = UserDefaults.standard.string(forKey: "SoakTwoSidedBack") {
+            var step = 0
+            Timer.scheduledTimer(withTimeInterval: twoSided, repeats: true) { _ in
+                guard !Combiner.shared.busy else { return }
+                let (f, b) = (URL(fileURLWithPath: front), URL(fileURLWithPath: back))
+                switch step % 4 {
+                case 0:
+                    TwoSidedWindow.shared.show()
+                    if step % 8 == 0 { Combiner.shared.drop([b, f], on: nil) }
+                    else { Combiner.shared.drop([f], on: .front); Combiner.shared.drop([b], on: .back) }
+                case 1: Combiner.shared.turnBacks()
+                case 2: Combiner.shared.swapPasses()
+                default: TwoSidedWindow.shared.close()
+                }
+                Bridge.shared.logLine("soak: two-sided step \(step % 4)")
+                step += 1
             }
         }
         #else

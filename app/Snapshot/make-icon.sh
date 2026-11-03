@@ -6,7 +6,8 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SET="$ROOT/build/AppIcon.iconset"
 mkdir -p "$ROOT/build"
 swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14" \
-  -o "$ROOT/build/snapshot" "$ROOT/app/Panel.swift" "$ROOT/app/Snapshot/Snapshot.swift"
+  -o "$ROOT/build/snapshot" "$ROOT/app/Panel.swift" "$ROOT/app/Style.swift" "$ROOT/app/Snapshot/Snapshot.swift" \
+  "$ROOT/app/Snapshot/TwoSided.swift" "$ROOT/app/TwoSidedView.swift" "$ROOT/app/Duplex.swift"
 PANEL_ART="$ROOT/app/Resources/printer-large.png" "$ROOT/build/snapshot" --icon "$ROOT/build/icon-1024.png"
 rm -rf "$SET"; mkdir -p "$SET"
 for s in 16 32 128 256 512; do

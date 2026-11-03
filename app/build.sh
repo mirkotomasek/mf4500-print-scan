@@ -7,7 +7,7 @@ NAME="Canon MF4780w Print & Scan"
 APP="$ROOT/build/$NAME.app"
 TMP="$ROOT/build/obj"
 
-make -C "$ROOT" rastertoufr2lt mfnpscan >/dev/null
+make -C "$ROOT" rastertoufr2lt mfnpscan duplexmerge >/dev/null
 rm -rf "$APP" "$TMP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$TMP"
 
@@ -16,7 +16,7 @@ for arch in arm64 x86_64; do
     -o "$TMP/app-$arch" "$ROOT"/app/*.swift
 done
 lipo -create "$TMP/app-arm64" "$TMP/app-x86_64" -output "$APP/Contents/MacOS/$NAME"
-cp "$ROOT/rastertoufr2lt" "$ROOT/mfnpscan" "$APP/Contents/MacOS/"
+cp "$ROOT/rastertoufr2lt" "$ROOT/mfnpscan" "$ROOT/duplexmerge" "$APP/Contents/MacOS/"
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/app/Resources/AppIcon.icns" "$ROOT/app/Resources/printer.png" "$ROOT/app/Resources/printer-large.png" \
    "$ROOT/app/Resources/mf4700.conf" "$ROOT/app/Resources/Credits.rtf" "$ROOT/LICENSE" "$APP/Contents/Resources/"
@@ -29,7 +29,7 @@ sign() {
   if [ -n "$IDENTITY" ]; then codesign --force --options runtime --timestamp --sign "$IDENTITY" "$@"
   else codesign --force --options runtime --sign - "$@"; fi
 }
-sign "$APP/Contents/MacOS/rastertoufr2lt" "$APP/Contents/MacOS/mfnpscan"
+sign "$APP/Contents/MacOS/rastertoufr2lt" "$APP/Contents/MacOS/mfnpscan" "$APP/Contents/MacOS/duplexmerge"
 sign "$APP"
 codesign --verify --strict "$APP"
 echo "$APP"

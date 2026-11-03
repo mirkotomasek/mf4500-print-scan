@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Renders the panel in typical states to PNG files, to review the design
-// without a printer:  ./app/Snapshot/run.sh [out-dir]
+// Renders the panel and Two-Sided Scan in typical states to PNG files, to review
+// the design without a printer:  ./app/Snapshot/run.sh [out-dir]
 
 import AppKit
 import SwiftUI
@@ -162,7 +162,9 @@ struct Snapshot {
             try? png.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
             print("\(out)/\(name).png")
         }
-        for symbol in ["printer", "printer.fill", "scanner.fill", "exclamationmark.triangle.fill", "printer.dotmatrix"] {
+        TwoSidedSnapshots.render(to: out)
+        for symbol in ["printer", "printer.fill", "scanner.fill", "exclamationmark.triangle.fill", "printer.dotmatrix",
+                       "arrow.down", "xmark", "arrow.left.arrow.right"] {
             if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { print("missing SF Symbol \(symbol)") }
         }
     }

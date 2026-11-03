@@ -2,6 +2,7 @@
 /build/
 /rastertoufr2lt
 /mfnpscan
+/duplexmerge
 *.o
 .DS_Store
 __pycache__/

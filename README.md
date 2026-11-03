@@ -50,7 +50,8 @@ scanning, asleep, paper jam, out of paper. Closing the panel keeps the app runni
 in the menu bar only; its Dock icon returns with the panel (menu bar → Show, or
 open the app again). The menu-bar
 icon follows the printer's state, and its menu shows the status and toner level,
-opens the last scan, switches **Open at Login** on or off, and quits the app.
+opens the last scan and [Two-Sided Scan](#two-sided-sheets), switches
+**Open at Login** on or off, and quits the app.
 Opened at login (or with `open -a "Canon MF4780w Print & Scan" --args --menu-bar-only`),
 the app starts in the menu bar without its window. While a job prints, macOS 27's Print Center
 shows its own printer icon in the menu bar (a Live Activity), so the app's icon
@@ -80,6 +81,29 @@ saves the pages finished before it, and says so. A scanner that stops responding
 is given up after about 12–30 seconds. **Cancel Scan** in the app stops a scan at
 any time.
 
+### Two-sided sheets
+
+The feeder scans one side. Scan the stack face up, turn it over (keeping its
+order), put it back in the feeder and scan it again. Then choose **Two-Sided
+Scan…** in the menu-bar icon's menu and drop the two PDFs in its window: the first
+scan on the front pass, the second on the back pass, or both at once anywhere in
+the window (or click a pass to choose its PDF). The pages are put in order (front
+1, back 1, front 2, ...; the second scan has the backs last sheet first), saved as
+`<first scan> two-sided.pdf` next to the first scan and opened in Preview. The two
+scans are kept.
+
+![Two-Sided Scan with both passes dropped and the combined PDF saved](docs/two-sided.jpg)
+
+* Two files dropped together are put in scan order: the earlier one is the front
+  pass. A file dropped on a pass stays there; ⇄ swaps the passes.
+* Back sides that came out upside down (the stack turned top to bottom rather than
+  like a book page) are found from their text and turned right way up, without
+  re-encoding. **Turn Back Sides** turns them the other way, for pages without text.
+* Scans with different page counts are refused: a sheet was skipped or pulled in
+  twice.
+* From the command line: `duplexmerge` (`make duplexmerge`) takes the two newest
+  scans on the Desktop, or the two named; see [Tools](#tools).
+
 How it works: while the app is open, the bundled `mfnpscan --wait` keeps this Mac
 in the printer's computer list. It speaks the MFNP Notify protocol (UDP port 8610)
 exactly as Canon's own MF Scan Agent does: it registers the Mac's name, then polls
@@ -95,11 +119,11 @@ name (System Settings → General → Sharing → Local hostname). Choose anothe
 ## Build
 
 ```sh
-make            # encoder + scanner client (universal binaries)
+make            # encoder + scanner client (universal binaries), duplexmerge
 make test       # byte-exact check against Canon's driver output (needs jbigkit)
 ./app/build.sh  # -> build/Canon MF4780w Print & Scan.app (universal, signed)
 ./app/make-dmg.sh  # -> build/Canon MF4780w Print & Scan <version>.dmg, signed and notarized
-./app/Snapshot/run.sh  # renders the panel's states to build/snapshots/*.png
+./app/Snapshot/run.sh  # renders the panel's and Two-Sided Scan's states to build/snapshots/*.png
 ./app/Snapshot/make-icon.sh  # renders app/Resources/AppIcon.icns (printer on the dark stage)
 ```
 
@@ -112,8 +136,10 @@ its own port, folders and Bonjour name, timers 20x faster), and
 127.0.0.1 (`test/soak/fakeprinter.py`: raw print port, SNMP agent, MFNP scanner).
 It prints and scans continuously, injects faults (AirPrint server and scan listener
 crashes, printer, SNMP and scanner outages, paper jams, dropped connections, refused
-registrations), checks every job and scan against the app's log, samples memory,
-threads, file descriptors and CPU of the whole process tree, and runs `leaks`.
+registrations), has the hidden Two-Sided Scan window combine a two-sided pair
+over and over (drop, turn the backs, swap the passes, close), checks every job,
+scan and combination against the app's log, samples memory, threads, file
+descriptors and CPU of the whole process tree, and runs `leaks`.
 `test/soak/build.sh --tsan` builds it with Thread Sanitizer (`--build build/soak-tsan`).
 
 The disk image opens as an installer window: the app, an arrow and the Applications
@@ -123,8 +149,12 @@ into `build/.venv` on first use).
 
 The app is AppKit with a SwiftUI panel: `app/Bridge.swift` (AirPrint server,
 Bonjour, printer status), `app/Scanner.swift` (SCAN → Computer → PDF),
-`app/Panel.swift` (the panel's views, driven by a plain `PanelModel`) and
-`app/App.swift` (window, menu-bar item, menus).
+`app/Panel.swift` (the panel's views, driven by a plain `PanelModel`),
+`app/Style.swift` (its colours and components) and `app/App.swift` (window,
+menu-bar item, menus). The Two-Sided Scan window is `app/TwoSided.swift` (dropped
+files, window) and `app/TwoSidedView.swift` (its views, driven by a plain
+`TwoSidedModel`); the merge itself is the bundled helper `duplexmerge`
+(`tools/duplexmerge.swift`, with `app/Duplex.swift`).
 
 Releases are signed with a Developer ID and notarized by Apple. `app/build.sh` signs
 with the keychain's "Developer ID Application" identity (or `$SIGN_IDENTITY`), using
@@ -161,6 +191,10 @@ Settings → Printers & Scanners.
   a reference for angle and colour (the render itself is not included), then cut out
   of its background. It carries no logos or text. `AppIcon.icns` is built from
   `printer-large.png`.
+* Two-Sided Scan reads the back sides' text with Vision to tell which way up they
+  are. That leaves some 250 MB in the process that used it, so the app runs the
+  bundled `duplexmerge` for each merge (and once when the window opens, so that
+  macOS has the text recognition loaded by the time both scans are in).
 
 ## Tools
 
@@ -177,6 +211,15 @@ Settings → Printers & Scanners.
   is pressed for it. Exit codes: 0 scanned, 2 not in Remote Scanner mode, 3 feeder
   empty, 4 printer unreachable, 5 the printer stopped the scan (jam, Stop key),
   6 cancelled (SIGTERM). Pages finished before a failure are still written and listed.
+* `duplexmerge [-o out.pdf] [--rotate auto|0|180] [--as-given] [--trash] [scan1.pdf scan2.pdf]`
+  is Two-Sided Scan on the command line (see [Two-sided sheets](#two-sided-sheets)),
+  and the app's helper for it: the two newest scans on the Desktop, or the two
+  named (the earlier one is the fronts; with `--as-given` the first named), into
+  `<first scan> two-sided.pdf`. `--rotate` overrides which way up the backs are
+  said to be by their text; `--trash` moves the two scans to the Trash. The first
+  run after a while can take ~20 seconds while macOS loads its text recognition.
+  Exit codes: 0 written, 3 the scans have different page counts, 4 the PDF could
+  not be written, 1 other errors.
 
 ## License
 
