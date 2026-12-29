@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series. */
 /*
  * rastertoufr2lt - Canon UFR II LT encoder for MF4700-series printers.
  * Reads PWG raster / Apple raster (URF) / CUPS raster and produces the printer job.
@@ -14,6 +15,10 @@
  * Options: -o out  --device URIS  --title T  --user U  --host H  --copies N
  *          --collate|--no-collate  --paper NAME  --hres 1|2  --special-mode 0-4
  *          --time EPOCH[.ms]  --pbm  -v
+ *          --media-type stationery|labels|...  --line-mode barcode|white-gap
+ *          --toner-save  --offset X,Y (mm)
+ *          --sides one-sided|two-sided-long-edge|two-sided-short-edge
+ *            (--pbm pages are sent as given: rotate long-edge backs yourself)
  */
 #include "ufr2lt.h"
 #include "device.h"
@@ -40,7 +45,8 @@ static int verbose;
 /* ------------------------------------------------------------------------ */
 
 static uint8_t screen[8][8];
-static uint8_t tone[256];
+static uint8_t tones[3][256], *tone = tones[0];
+static int toner_save;
 
 static int cmp_spot(const void *a, const void *b) {
   const double *x = a, *y = b;
@@ -61,16 +67,25 @@ static void halftone_init(void) {
   qsort(cell, 64, sizeof(cell[0]), cmp_spot);
   for (int r = 0; r < 64; r++) screen[(int)cell[r][3]][(int)cell[r][2]] = (uint8_t)((r * 255 + 127) / 64);
 
-  /* ink (0..1) -> dot coverage, piecewise linear through Canon's measurements */
-  static const double kx[] = { 0.0, 0.10, 0.25, 0.50, 0.75, 0.90, 1.0 };
-  static const double ky[] = { 0.0, 0.039, 0.070, 0.195, 0.469, 0.750, 1.0 };
-  for (int i = 0; i < 256; i++) {
-    double x = i / 255.0, y = 1.0;
-    for (int k = 1; k < 7; k++)
-      if (x <= kx[k]) { y = ky[k - 1] + (ky[k] - ky[k - 1]) * (x - kx[k - 1]) / (kx[k] - kx[k - 1]); break; }
-    tone[i] = (uint8_t)lround(y * 255);
-  }
+  /* Ink -> dot coverage in 5% steps, measured on the output of Canon's MF4500 driver (the
+   * MF4700's is lighter): normal, Toner Save (solid black becomes 54%) and 1200x600 dpi. */
+  static const double curve[3][21] = {
+    { 0.0,   0.066, 0.094, 0.113, 0.137, 0.164, 0.199, 0.227, 0.273, 0.312, 0.355,
+      0.395, 0.441, 0.484, 0.539, 0.629, 0.754, 0.859, 0.926, 0.977, 1.0 },
+    { 0.0,   0.051, 0.082, 0.102, 0.113, 0.133, 0.152, 0.172, 0.199, 0.219, 0.246,
+      0.273, 0.312, 0.340, 0.371, 0.402, 0.434, 0.461, 0.488, 0.523, 0.539 },
+    { 0.0,   0.047, 0.074, 0.094, 0.113, 0.141, 0.168, 0.191, 0.234, 0.258, 0.297,
+      0.336, 0.375, 0.422, 0.477, 0.586, 0.734, 0.844, 0.914, 0.965, 1.0 } };
+  for (int c = 0; c < 3; c++)
+    for (int i = 0; i < 256; i++) {
+      double x = i / 255.0 * 20;
+      int k = x >= 20 ? 19 : (int)x;
+      tones[c][i] = (uint8_t)lround((curve[c][k] + (curve[c][k + 1] - curve[c][k]) * (x - k)) * 255);
+    }
 }
+
+/* The curve for a page; as in Canon's driver, Toner Save has no effect at 1200x600. */
+static void tone_select(int mult) { tone = tones[mult > 1 ? 2 : toner_save ? 1 : 0]; }
 
 /* ------------------------------------------------------------------------ */
 /* Output                                                                    */
@@ -146,11 +161,12 @@ static int raster_page(cups_raster_t *ras, cups_page_header2_t *h, page_t *pg,
     fprintf(stderr, "ERROR: Unsupported raster (%ux%u, %u bits per pixel, %u bytes per line)\n", w, ht, bpp, bpl);
     return -1;
   }
-  if (!mult) mult = xres == 2 * yres && xres >= 1200 ? 2 : 1;
+  if (!mult) mult = xres >= 1200 ? 2 : 1;          /* 1200x600 or 1200x1200 raster */
   double pw = h->cupsPageSize[0] > 0 ? h->cupsPageSize[0] : h->PageSize[0];
   double ph = h->cupsPageSize[1] > 0 ? h->cupsPageSize[1] : h->PageSize[1];
   if (pw <= 0 || ph <= 0) { pw = w * 72.0 / xres; ph = ht * 72.0 / yres; }
   page_alloc(pg, forced ? forced : pick_paper(pw, ph, fallback), mult);
+  tone_select(mult);
 
   int outres = 600 * mult;
   long iw_out = (long)w * outres / xres, ih_out = (long)ht * 600 / yres;
@@ -162,7 +178,9 @@ static int raster_page(cups_raster_t *ras, cups_page_header2_t *h, page_t *pg,
             pg->paper->w_px, pg->paper->h_px, mult, ox, oy);
 
   uint8_t *line = malloc(bpl), *ink = malloc(w);
-  if (!line || !ink) { fprintf(stderr, "ERROR: Out of memory\n"); free(line); free(ink); return -1; }
+  int vdiv = yres % 600 == 0 ? yres / 600 : 1;      /* lines averaged into one output line */
+  uint32_t *sum = vdiv > 1 ? calloc(w, sizeof(*sum)) : NULL;
+  if (!line || !ink || (vdiv > 1 && !sum)) { fprintf(stderr, "ERROR: Out of memory\n"); free(line); free(ink); free(sum); return -1; }
   int cs = h->cupsColorSpace;
   int additive = !(cs == CUPS_CSPACE_K || cs == CUPS_CSPACE_CMYK || cs == CUPS_CSPACE_KCMY ||
                    cs == CUPS_CSPACE_CMY || cs == CUPS_CSPACE_YMC);
@@ -170,7 +188,7 @@ static int raster_page(cups_raster_t *ras, cups_page_header2_t *h, page_t *pg,
   for (unsigned y = 0; y < ht; y++) {
     if (cupsRasterReadPixels(ras, line, bpl) != bpl) {
       fprintf(stderr, "ERROR: Truncated raster at line %u\n", y);
-      free(line); free(ink);
+      free(line); free(ink); free(sum);
       return -1;
     }
     for (unsigned x = 0; x < w; x++) {
@@ -189,12 +207,102 @@ static int raster_page(cups_raster_t *ras, cups_page_header2_t *h, page_t *pg,
       } else v = line[(size_t)x * bpp / 8];
       ink[x] = (uint8_t)(additive ? 255 - v : v);
     }
+    if (sum) {
+      for (unsigned x = 0; x < w; x++) sum[x] += ink[x];
+      if ((y + 1) % vdiv) continue;
+      for (unsigned x = 0; x < w; x++) { ink[x] = (uint8_t)((sum[x] + vdiv / 2) / vdiv); sum[x] = 0; }
+      put_row(pg, (int)(y / vdiv) + oy, ink, (int)w, xres, ox);
+      continue;
+    }
     long y0 = (long)y * 600 / yres, y1 = (long)(y + 1) * 600 / yres;   /* output rows for this input row */
     for (long Y = y0; Y < y1; Y++) put_row(pg, (int)(Y + oy), ink, (int)w, xres, ox);
   }
   free(line);
   free(ink);
+  free(sum);
   return 0;
+}
+
+/* Turn a page bitmap by 180 degrees: the back of a sheet bound on its long edge. */
+static void page_rotate180(page_t *pg) {
+  size_t w = (size_t)pg->paper->w_px * pg->mult, h = pg->paper->h_px;
+  uint8_t *out = calloc(h, pg->stride);
+  if (!out) { fprintf(stderr, "ERROR: Out of memory\n"); exit(2); }
+  for (size_t y = 0; y < h; y++) {
+    const uint8_t *src = pg->bits + y * pg->stride;
+    uint8_t *dst = out + (h - 1 - y) * pg->stride;
+    for (size_t x = 0; x < w; x++) {
+      if (!src[x >> 3]) { x |= 7; continue; }          /* skip white bytes */
+      if (src[x >> 3] & (0x80 >> (x & 7))) { size_t X = w - 1 - x; dst[X >> 3] |= (uint8_t)(0x80 >> (X & 7)); }
+    }
+  }
+  free(pg->bits);
+  pg->bits = out;
+}
+
+/* Move a page bitmap right/down by whole pixels, to make up for paper that the printer feeds
+ * off-centre. Applied to the bitmap as sent, i.e. in the printer's frame, so a sheet's back
+ * (already rotated) moves the same way as its front relative to the paper path. */
+static void page_shift(page_t *pg, int dx, int dy) {
+  int w = pg->paper->w_px * pg->mult, h = pg->paper->h_px;
+  if (!dx && !dy) return;
+  uint8_t *out = calloc((size_t)h, pg->stride);
+  if (!out) { fprintf(stderr, "ERROR: Out of memory\n"); exit(2); }
+  for (int y = 0; y < h; y++) {
+    int Y = y + dy;
+    if (Y < 0 || Y >= h) continue;
+    const uint8_t *src = pg->bits + (size_t)y * pg->stride;
+    uint8_t *dst = out + (size_t)Y * pg->stride;
+    for (int x = 0; x < w; x++) {
+      if (!src[x >> 3]) { x |= 7; continue; }
+      int X = x + dx;
+      if (X >= 0 && X < w && src[x >> 3] & (0x80 >> (x & 7))) dst[X >> 3] |= (uint8_t)(0x80 >> (X & 7));
+    }
+  }
+  free(pg->bits);
+  pg->bits = out;
+}
+
+static int is_envelope(const ufr2lt_paper_t *p) {
+  return !strncmp(p->name, "Env", 3) || !strcmp(p->name, "120x235mm");
+}
+
+/* Settings the app's menu keeps (UFR2LT_SETTINGS names the file), read for every job:
+ * "key value" lines. Unknown keys and values out of range are ignored. */
+typedef struct { int special, line, save; double x_mm, y_mm; } settings_t;
+
+static void settings_read(const char *path, settings_t *st) {
+  FILE *f = path ? fopen(path, "r") : NULL;
+  char key[64];
+  double v;
+  if (!f) return;
+  while (fscanf(f, "%63s %lf", key, &v) == 2) {
+    if (!strcmp(key, "special-print-mode") && v >= 0 && v <= 4) st->special = (int)v;
+    else if (!strcmp(key, "line-mode") && (v == 0 || v == 1 || v == 3)) st->line = (int)v;
+    else if (!strcmp(key, "toner-save")) st->save = v != 0;
+    else if (!strcmp(key, "offset-x-mm") && fabs(v) <= 20) st->x_mm = v;
+    else if (!strcmp(key, "offset-y-mm") && fabs(v) <= 20) st->y_mm = v;
+  }
+  fclose(f);
+}
+
+/* The job's paper type: "media-type" inside IPP media-col ("{... media-type=labels ...}"). */
+static const ufr2lt_media_t *ipp_media_type(void) {
+  const char *t = getenv("IPP_MEDIA_TYPE");
+  if (!t || !*t) {
+    const char *col = getenv("IPP_MEDIA_COL");
+    t = col ? strstr(col, "media-type=") : NULL;
+    if (!t) return NULL;
+    t += 11;
+  }
+  return ufr2lt_media_by_name(t, strcspn(t, " ,}"));
+}
+
+static int parse_sides(const char *s) {                 /* IPP "sides"; -1 = not given */
+  if (!s) return -1;
+  if (!strcmp(s, "two-sided-long-edge")) return UFR2LT_LONG_EDGE;
+  if (!strcmp(s, "two-sided-short-edge")) return UFR2LT_SHORT_EDGE;
+  return UFR2LT_ONE_SIDED;
 }
 
 /* Read a P4 PBM (test mode). */
@@ -266,6 +374,13 @@ int main(int argc, char **argv) {
   if (spm) o.special_print_mode = atoi(spm);
   const ufr2lt_paper_t *fallback = ufr2lt_paper_by_name(env("IPP_MEDIA", env("IPP_MEDIA_DEFAULT", NULL)));
   const char *device = env("UFR2LT_DEVICE", NULL);
+  int sides = parse_sides(env("IPP_SIDES", NULL));
+  settings_t st = { 2, 0, 0, 0, 0 };
+  settings_read(getenv("UFR2LT_SETTINGS"), &st);
+  if (!spm) o.special_print_mode = st.special;
+  o.line_mode = st.line;
+  toner_save = st.save || !strcmp(env("IPP_PRINT_QUALITY", ""), "draft");
+  const ufr2lt_media_t *media = ipp_media_type();
 
   for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
     const char *a = argv[i];
@@ -294,6 +409,22 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--hres")) mult = atoi(NEXT) == 2 ? 2 : 1;
     else if (!strcmp(a, "--special-mode")) o.special_print_mode = atoi(NEXT);
     else if (!strcmp(a, "--pbm")) pbm = 1;
+    else if (!strcmp(a, "--sides")) sides = parse_sides(NEXT);
+    else if (!strcmp(a, "--media-type")) {
+      const char *m = NEXT;
+      if (!(media = ufr2lt_media_by_name(m, strlen(m)))) { fprintf(stderr, "unknown media type %s\n", m); return 1; }
+    }
+    else if (!strcmp(a, "--line-mode")) {
+      const char *m = NEXT;
+      o.line_mode = !strcmp(m, "barcode") ? UFR2LT_LINE_BARCODE : !strcmp(m, "white-gap") ? UFR2LT_LINE_WHITE_GAP : 0;
+    }
+    else if (!strcmp(a, "--toner-save")) toner_save = 1;
+    else if (!strcmp(a, "--offset")) {             /* X,Y in mm: right and down are positive */
+      const char *m = NEXT;
+      if (sscanf(m, "%lf,%lf", &st.x_mm, &st.y_mm) != 2 || fabs(st.x_mm) > 20 || fabs(st.y_mm) > 20) {
+        fprintf(stderr, "bad offset %s\n", m); return 1;
+      }
+    }
     else if (!strcmp(a, "--time")) { double t = atof(NEXT); o.when = (time_t)t; o.when_ms = (int)lround((t - floor(t)) * 1000); }
     else if (!strcmp(a, "-v")) verbose = 1;
     else { fprintf(stderr, "unknown option %s\n", a); return 1; }
@@ -301,6 +432,8 @@ int main(int argc, char **argv) {
   if (i < argc && !pbm) input = argv[i];
   if (pbm && !mult) mult = 1;
   if (o.copies < 1) o.copies = 1;
+  if (sides > 0) o.duplex = sides;
+  if (media) o.media_type = media->code;
   if (o.special_print_mode < 0 || o.special_print_mode > 4) o.special_print_mode = 2;
   const ufr2lt_paper_t *forced = paper_name ? ufr2lt_paper_by_name(paper_name) : NULL;
   if (paper_name && !forced) { fprintf(stderr, "unknown paper %s\n", paper_name); return 1; }
@@ -356,7 +489,22 @@ int main(int argc, char **argv) {
     while (!rc && cupsRasterReadHeader2(ras, &h)) {
       page_t pg = {0};
       if (raster_page(ras, &h, &pg, forced, fallback, mult) < 0) { rc = 1; free(pg.bits); break; }
-      if (!pageno) o.hres_mult = pg.mult;           /* job-level resolution follows page 1 */
+      if (!pageno) {                                /* job-level settings follow page 1 */
+        o.hres_mult = pg.mult;
+        if (sides < 0 && h.Duplex) o.duplex = h.Tumble ? UFR2LT_SHORT_EDGE : UFR2LT_LONG_EDGE;
+        if (!media && h.MediaType[0]) media = ufr2lt_media_by_name(h.MediaType, strnlen(h.MediaType, sizeof(h.MediaType)));
+        /* an envelope is never plain paper: the printer fuses it differently */
+        if ((!media || media->code == 0x03) && is_envelope(pg.paper)) media = ufr2lt_media_by_name("envelope", 8);
+        if (media) o.media_type = media->code;
+        fprintf(stderr, "INFO: paper type %s, %d dpi%s\n", media ? media->name : "stationery", 600 * pg.mult,
+                toner_save && pg.mult == 1 ? ", toner save" : "");
+        if (o.duplex && (!ufr2lt_paper_duplex(pg.paper) || (media && !media->duplex))) {
+          fprintf(stderr, "INFO: this paper can't be printed two-sided; printing one-sided\n");
+          o.duplex = UFR2LT_ONE_SIDED;
+        }
+      }
+      if (o.duplex == UFR2LT_LONG_EDGE && pageno % 2) page_rotate180(&pg);
+      page_shift(&pg, (int)lround(st.x_mm / 25.4 * 600 * pg.mult), (int)lround(st.y_mm / 25.4 * 600));
       ufr2lt_page_t *ep = ufr2lt_page_encode(pg.bits, pg.stride, pg.paper, pg.mult);
       free(pg.bits);
       pageno++;
@@ -370,7 +518,7 @@ int main(int argc, char **argv) {
   if (buffer_all && npages) {
     ufr2lt_job_opts_t jo = o;
     int repeats = 1;
-    if (npages > 1) { jo.copies = 1; repeats = o.copies; }  /* one page: the printer makes the copies */
+    if (npages > 1 || o.duplex) { jo.copies = 1; repeats = o.copies; }  /* one one-sided page: the printer makes the copies */
     for (int c = 0; c < repeats && !rc; c++) {
       job = ufr2lt_job_new(&jo, fd_write, &outfd);
       for (size_t k = 0; k < npages && !rc; k++) if (ufr2lt_job_add_page(job, pages[k]) < 0) rc = 1;

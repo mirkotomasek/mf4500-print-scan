@@ -1,4 +1,7 @@
-# Canon UFR II LT job format (MF4700 series)
+# Canon UFR II LT job format (MF4700 and MF4500 series)
+
+Written by [pkhr](https://github.com/pkhr/mf4700-print-scan) for the MF4700 series. The sections marked "MF4500 series"
+were added in this fork (December 2026), also by observing the output of Canon's driver.
 
 Reverse-engineered from Canon's own macOS driver (*MF Printer Driver & Utilities
 for Mac V10.11.13*, `CNPZBMF4700ZB.ppd`, filter `xdclfilter`) by running it
@@ -114,6 +117,30 @@ with A4 loaded.
 
 Strings are `u16 charset (0004 = ISO-8859-1 MIBenum), u8 length, bytes`. Canon
 converts to Windows-1252 and replaces anything unmappable with `?`.
+
+### Paper type and print modes (MF4500 series)
+
+First byte of `07ED`, from Canon's MF4500 driver: Plain `03`, Plain L `0A`, Recycled `0B`, Color `0C`,
+Heavy 1 `1A`, Heavy 2 `08`, Transparency `04`, Labels `07`, Postcard `19`, Envelope `06`, Rough 1 `13`,
+Rough 2 `66`, Rough 3 `67`.
+
+`0971` for "Off" (Strongly Reduce Blurring) is `FF`, not `00`. Barcode mode (`0972 01 00 01`) also sends
+`0971 FF`; with both barcode and white-gap on, white-gap (`0972 01 00 03`) wins. Toner Save sends no
+attribute: it is a lighter tone curve (solid black = 54%) and has no effect at 1200x600 dpi.
+
+### Two-sided jobs (MF4500 series)
+
+Observed from Canon's MF4500 driver (`CNPZBMF4500ZB.ppd`, V10.11.14). Only these differ from one-sided:
+
+| where | one-sided | long edge | short edge |
+|---|---|---|---|
+| document attribute `07DF` | `01` | `04` | `04` |
+| document attribute `07E0` | `04` | `04` | `03` |
+| PDL paper group tag `C5` | `00` | `01` | `01` |
+| back page bitmaps | - | rotated 180 degrees | upright |
+
+Impressions count sides. An odd last page needs no blank back. Copies of a one-page job are sent as
+repeated jobs. The driver allows A4, Letter, Legal and the 8.5 inch wide Oficio/Foolscap sizes.
 
 ## 3. Data packets
 

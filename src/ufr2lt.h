@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series. */
 /*
  * ufr2lt - open encoder for Canon "UFR II LT" laser printers (MF4700 series and
  * relatives), reverse-engineered from Canon's own driver output.
@@ -33,7 +34,22 @@ const ufr2lt_paper_t *ufr2lt_paper_by_name(const char *name);  /* PPD or PWG nam
 const ufr2lt_paper_t *ufr2lt_paper_by_size(double w_pt, double h_pt, double tol_pt);
 const ufr2lt_paper_t *ufr2lt_paper_fitting(double w_pt, double h_pt); /* smallest that contains */
 
+enum { UFR2LT_LINE_NORMAL = 0, UFR2LT_LINE_BARCODE = 1, UFR2LT_LINE_WHITE_GAP = 3 };
+
+typedef struct {
+  const char *name;     /* PWG 5101.1 media type, e.g. "labels" */
+  uint8_t code;         /* CPCA document attribute 0x07ed, first byte */
+  uint8_t duplex;       /* may be printed two-sided */
+} ufr2lt_media_t;
+const ufr2lt_media_t *ufr2lt_media_by_name(const char *name, size_t len);
+
+int ufr2lt_paper_duplex(const ufr2lt_paper_t *p);      /* can the MF4500 print it two-sided? */
+
 typedef ssize_t (*ufr2lt_write_cb)(void *ctx, const void *buf, size_t len);
+
+/* Two-sided printing (MF4500 series). Back pages of long-edge jobs must be passed in
+ * rotated by 180 degrees, as Canon's driver sends them; short-edge backs are upright. */
+enum { UFR2LT_ONE_SIDED = 0, UFR2LT_LONG_EDGE = 1, UFR2LT_SHORT_EDGE = 2 };
 
 typedef struct {
   const char *job_name;      /* CPCA 0x0004/0x082b, CP1252, max 32 bytes */
@@ -42,7 +58,10 @@ typedef struct {
   const char *host_name;     /* CPCA 0x0118, max 15 bytes */
   int copies;                /* uncollated copies, binder attribute 0x07d7 */
   int hres_mult;             /* 1 = 600x600 dpi, 2 = 1200x600 dpi */
-  int special_print_mode;    /* 0x0971: 0=Off .. 4=Mode4; Canon default 2 */
+  int duplex;                /* UFR2LT_ONE_SIDED, _LONG_EDGE or _SHORT_EDGE */
+  int special_print_mode;    /* 0x0971: 0=Off (sent as FF) .. 4=Mode4; Canon default 2 */
+  uint8_t media_type;        /* 0x07ed first byte, see ufr2lt_media_by_name(); 0 = plain */
+  int line_mode;             /* 0x0972: UFR2LT_LINE_NORMAL, _BARCODE or _WHITE_GAP */
   time_t when;               /* job timestamp (UTC); 0 = now */
   int when_ms;               /* milliseconds; -1 = now */
 } ufr2lt_job_opts_t;

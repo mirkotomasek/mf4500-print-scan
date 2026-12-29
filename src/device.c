@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series. */
 /*
  * device.c - printer connection and status for rastertoufr2lt.
  *
@@ -182,7 +183,7 @@ static int dnssd_browse(char *host, size_t hostlen, int *port) {
     char h[256], ip[64];
     int pt;
     if (dnssd_resolve(b.names[i], h, sizeof(h), &pt) || resolve_ipv4(h, ip, sizeof(ip))) continue;
-    if (snmp_descr_has(ip, "MF47")) {
+    if (snmp_descr_has(ip, "MF45") || snmp_descr_has(ip, "MF47")) {
       snprintf(host, hostlen, "%s", h);
       *port = pt;
       return 0;
@@ -207,7 +208,7 @@ static int uri_host(const char *u, char *host, size_t hostlen, int *port, int qu
   *port = 9100;
   if (!strcmp(u, "dnssd://*")) {
     if (dnssd_browse(host, hostlen, port)) {
-      if (!quiet) fprintf(stderr, "INFO: no MF4700-series printer found via Bonjour\n");
+      if (!quiet) fprintf(stderr, "INFO: no MF4500-series printer found via Bonjour\n");
       return -1;
     }
     return 0;

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series. */
 /*
  * ufr2lt.c - Canon UFR II LT encoder. See ufr2lt.h and FORMAT.md.
  */
@@ -52,6 +53,34 @@ const ufr2lt_paper_t *ufr2lt_paper_by_name(const char *name) {
     if (!strcasecmp(name, ufr2lt_papers[i].name) || !strcmp(name, ufr2lt_papers[i].pwg))
       return &ufr2lt_papers[i];
   return NULL;
+}
+
+/* Paper types, observed from Canon's MF4500 driver. Its names: Plain, Plain L, Recycled, Color,
+ * Heavy 1 (90-120 g), Heavy 2 (120-163 g), Transparency, Labels, Envelope, Rough 1. Not mapped,
+ * for want of a standard name: Postcard 19, Rough 2 66, Rough 3 67. */
+static const ufr2lt_media_t media_types[] = {
+  { "stationery",             0x03, 1 },
+  { "stationery-lightweight", 0x0a, 1 },
+  { "stationery-recycled",    0x0b, 1 },
+  { "stationery-colored",     0x0c, 1 },
+  { "stationery-heavyweight", 0x1a, 1 },
+  { "cardstock",              0x08, 0 },
+  { "transparency",           0x04, 0 },
+  { "labels",                 0x07, 0 },
+  { "envelope",               0x06, 0 },
+  { "stationery-bond",        0x13, 1 },
+};
+
+const ufr2lt_media_t *ufr2lt_media_by_name(const char *name, size_t len) {
+  for (size_t i = 0; i < sizeof(media_types) / sizeof(media_types[0]); i++)
+    if (strlen(media_types[i].name) == len && !strncasecmp(name, media_types[i].name, len)) return &media_types[i];
+  return NULL;
+}
+
+/* The sizes Canon's MF4500 driver allows with two-sided printing: A4, Letter, Legal
+ * and the other 8.5 inch wide long sheets (Oficio variants, Foolscap). */
+int ufr2lt_paper_duplex(const ufr2lt_paper_t *p) {
+  return !strcmp(p->name, "A4") || (p->w_px == 5100 && p->h_px >= 6600);
 }
 
 const ufr2lt_paper_t *ufr2lt_paper_by_size(double w, double h, double tol) {
@@ -375,18 +404,24 @@ static void job_header(ufr2lt_job_t *j, const ufr2lt_paper_t *paper) {
   buf_u16(&b, 0x08b5); buf_u8(&b, 0x02);                    cpca_buf(j, CPCA_DOC_ATTR, &b);
   buf_u16(&b, 0x086e); buf_u16(&b, 0x010b); buf_u16(&b, 0); cpca_buf(j, CPCA_DOC_ATTR, &b);
   {
-    uint8_t ed[13] = { 0x03, 0xfe, 0x00, paper->cpca_code, 0, 0, 0, 0, 0, 0, 0, 0, 0x03 };
+    uint8_t ed[13] = { o->media_type ? o->media_type : 0x03, 0xfe, 0x00, paper->cpca_code, 0, 0, 0, 0, 0, 0, 0, 0, 0x03 };
     buf_u16(&b, 0x07ed); buf_put(&b, ed, 13);               cpca_buf(j, CPCA_DOC_ATTR, &b);
   }
   buf_u16(&b, 0x07d7); buf_u16(&b, 1);                      cpca_buf(j, CPCA_DOC_ATTR, &b);
-  buf_u16(&b, 0x07df); buf_u8(&b, 0x01);                    cpca_buf(j, CPCA_DOC_ATTR, &b);
-  buf_u16(&b, 0x07e0); buf_u8(&b, 0x04);                    cpca_buf(j, CPCA_DOC_ATTR, &b);
+  buf_u16(&b, 0x07df); buf_u8(&b, o->duplex ? 0x04 : 0x01);                    cpca_buf(j, CPCA_DOC_ATTR, &b);
+  buf_u16(&b, 0x07e0); buf_u8(&b, o->duplex == UFR2LT_SHORT_EDGE ? 0x03 : 0x04);                    cpca_buf(j, CPCA_DOC_ATTR, &b);
   buf_u16(&b, 0x07e1); buf_u32(&b, 0);                      cpca_buf(j, CPCA_DOC_ATTR, &b);
   buf_u16(&b, 0x003a); buf_u8(&b, 0x08);
   buf_u16(&b, 600 * (o->hres_mult < 2 ? 1 : 2)); buf_u16(&b, 600);
                                                             cpca_buf(j, CPCA_DOC_ATTR, &b);
-  buf_u16(&b, 0x0972); buf_u8(&b, 0x00);                    cpca_buf(j, CPCA_DOC_ATTR, &b);
-  buf_u16(&b, 0x0971); buf_u8(&b, o->special_print_mode);   cpca_buf(j, CPCA_DOC_ATTR, &b);
+  buf_u16(&b, 0x0972);
+  if (o->line_mode) { buf_u8(&b, 0x01); buf_u8(&b, 0x00); buf_u8(&b, o->line_mode); }
+  else buf_u8(&b, 0x00);
+                                                            cpca_buf(j, CPCA_DOC_ATTR, &b);
+  /* barcode mode also switches the blurring/smudging correction off */
+  buf_u16(&b, 0x0971);
+  buf_u8(&b, o->line_mode == UFR2LT_LINE_BARCODE || !o->special_print_mode ? 0xff : o->special_print_mode);
+                                                            cpca_buf(j, CPCA_DOC_ATTR, &b);
   free(b.d);
 }
 
@@ -400,10 +435,10 @@ static void pdl_session_begin(buf_t *c) {
   pdl_u16(c, 0xf0, 0x0800);
 }
 
-static void pdl_paper_begin(buf_t *c, const ufr2lt_paper_t *paper) {
+static void pdl_paper_begin(buf_t *c, const ufr2lt_paper_t *paper, int duplex) {
   buf_u8(c, 0x02);
   pdl_imm(c, 0xc3, paper->pdl_code & 0x7f);
-  pdl_imm(c, 0xc5, 0);
+  pdl_imm(c, 0xc5, duplex ? 1 : 0);
   pdl_imm(c, 0xc6, 0);
   buf_u8(c, 0x51);
   pdl_imm(c, 0xf2, 0);
@@ -434,12 +469,12 @@ int ufr2lt_job_add_page(ufr2lt_job_t *j, const ufr2lt_page_t *p) {
   if (!j->started) {
     job_header(j, p->paper);
     pdl_session_begin(&head);
-    pdl_paper_begin(&head, p->paper);
+    pdl_paper_begin(&head, p->paper, j->o.duplex);
     j->paper = p->paper;
     j->started = 1;
   } else if (p->paper != j->paper) {                /* paper change: new paper group */
     buf_u8(&head, 0x12);
-    pdl_paper_begin(&head, p->paper);
+    pdl_paper_begin(&head, p->paper, j->o.duplex);
     j->paper = p->paper;
   }
   /* the page-begin chunk travels in the same packet as any session/paper header */
