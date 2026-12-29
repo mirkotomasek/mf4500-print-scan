@@ -1,242 +1,143 @@
-# mf4700-print-scan
+# mf4500-print-scan
 
-Print and scan from a Mac with a Canon i-SENSYS / imageCLASS **MF4700 series**
-printer (MF4780w, MF4770n, MF4750, MF4730, MF4720w) without installing a driver.
-These printers only speak Canon's proprietary **UFR II LT** language.
+Print and scan from a Mac with a Canon i-SENSYS / imageCLASS **MF4500 series** printer
+(such as the MF4570dn) **without installing a driver**. These printers only speak Canon's
+proprietary UFR II LT language; this app makes them look like an AirPrint printer to macOS.
 
-![The app's panel while printing: the printer, its status, AirPrint and Scan to Mac](docs/panel.jpg)
+> A fork of [**pkhr/mf4700-print-scan**](https://github.com/pkhr/mf4700-print-scan), which did the hard part:
+> the open UFR II LT encoder, the scan client and the app. This fork adds the MF4500 series,
+> two-sided printing, paper types and more. See [What this fork changes](#what-this-fork-changes)
+> and [Credits](#credits). For an MF4700-series printer, use the original.
 
-**Canon MF4780w Print & Scan.app** is self-contained. While it is open, this Mac has an
-AirPrint printer "Canon MF4780w", and anything you scan on the MF lands as a PDF on
-your Desktop and opens. Quitting it stops both.
+![The app's panel while printing](docs/panel.jpg)
 
-**[Download the latest release](https://github.com/pkhr/mf4700-print-scan/releases/latest)**:
-a disk image with the app, for macOS 14 or later on Apple silicon or Intel. Or with
-[Homebrew](https://brew.sh): `brew install --cask pkhr/tap/mf4700-print-scan`. The app
-reaches the printer over the network (Wi-Fi or Ethernet); USB is not supported. It
-was developed with an MF4780w on macOS 27.
+Not made, endorsed or supported by Canon.
 
-Not made or endorsed by Canon; see [License](#license).
+## Features
 
+* Printing from any Mac app at 600 or 1200x600 dpi, one- or two-sided, with copies and collation
+* 15 paper and envelope sizes, 10 paper types
+* Toner Save, blurring/smudging, barcode and white-speck corrections, page alignment
+* Scanning to PDF from the printer's own SCAN button, and combining two feeder passes of a two-sided stack
+* Printer status and toner level in the menu bar
+
+It can't do these yet: USB, custom paper sizes, brightness and contrast.
+
+## Status
+
+Developed with one MF4570dn over Ethernet/Wi-Fi, on macOS 27 and Apple silicon. Reports from other models are welcome.
+
+| | Checked against Canon's driver output | On paper |
+|---|---|---|
+| Plain A4, text and photos | yes | yes |
+| Two-sided | yes | printed; the page count was right |
+| Paper types, 1200x600, Toner Save, corrections | yes | not yet |
+| Scanning from the glass | n/a | yes |
+| Scanning from the feeder, two-sided scans | n/a | not yet with this model |
+
+"Checked" means that, given the same page bitmap, the encoder's output is byte-identical to that of Canon's
+driver, apart from the timestamp, the size field and empty packets. Toner Save and grey shading are done
+in the bitmap: they follow a tone curve measured from Canon's output, within about one percentage point.
+
+## Install
+
+There is no ready-made download; build it with the Xcode command line tools (`xcode-select --install`):
+
+```sh
+git clone https://github.com/mirkotomasek/mf4500-print-scan.git
+cd mf4500-print-scan
+./app/build.sh      # -> build/Canon MF4500 Print & Scan.app
 ```
-any app → macOS AirPrint driver → localhost:8631 (ippeveprinter, started by the app)
-        → rastertoufr2lt (bundled encoder) → /usr/bin/nc → Canon :9100
+
+1. Move the app to Applications and open it. Allow it to find devices on your local network.
+2. Click **Add to Mac** in its panel. The printer is called **Canon MF4500 Open**.
+3. Print from any app. Keep the app running: jobs sent while it is closed wait in the queue.
+   **Open at Login** is in its menu-bar menu.
+
+The app needs macOS 14 or later. It finds the printer by its Bonjour name (`CanonMF4500`), else by looking for an
+MF4500- or MF4700-series printer on the network. To set the address yourself:
+
+```sh
+defaults write local.mf4500-airprint PrinterURI "socket://192.168.1.20:9100"
 ```
 
-* **This Mac only.** The app runs macOS's built-in `/usr/bin/ippeveprinter` bound to
-  127.0.0.1/::1 and advertises it with a *local-only* Bonjour registration. Nothing
-  is offered on the network.
-* **Nothing installed.** It needs no drivers, admin rights or background services.
-  State lives in `~/Library/Application Support/Canon MF4780w Print & Scan` (printer
-  UUID, spool) and `~/Library/Logs/Canon MF4780w Print & Scan.log`.
-* **Byte-identical to Canon.** `rastertoufr2lt` is an open UFR II LT encoder,
-  reverse-engineered from Canon's driver; see [FORMAT.md](FORMAT.md).
-* **Status.** The app finds the printer via Bonjour (`CanonMF4700`, so IP changes
-  don't matter) and shows paper-out, jam, cover and toner problems from SNMP. macOS's
-  print queue shows them too.
+## Settings
 
-## Use
+| Setting | Where |
+|---|---|
+| Two-sided, paper size, paper type | Print dialog |
+| Draft = Toner Save, High = 1200x600 dpi | Print dialog, quality |
+| Toner Save for all jobs (keeps full resolution, unlike Draft) | Menu bar > Print Settings |
+| Blurring/smudging, barcodes, white specks | Menu bar > Print Settings |
+| Page alignment, if the printer feeds paper off-centre | Menu bar > Print Settings |
 
-1. Open the disk image, drag **Canon MF4780w Print & Scan** to Applications and open
-   it (or install it with Homebrew, above). Allow it to find devices on your local
-   network when macOS asks.
-2. The first time, click **Add to Mac** in its panel, or add "Canon MF4780w" in
-   System Settings → Printers & Scanners.
-3. Print from any app. Keep the app running while printing. Jobs sent while it is
-   closed wait in the queue and print when you open it.
-
-The panel shows the printer and what it is doing: printing (with page progress),
-scanning, asleep, paper jam, out of paper. Closing the panel keeps the app running
-in the menu bar only; its Dock icon returns with the panel (menu bar → Show, or
-open the app again). The menu-bar
-icon follows the printer's state, and its menu shows the status and toner level,
-opens the last scan and [Two-Sided Scan](#two-sided-sheets), switches
-**Open at Login** on or off, and quits the app.
-Opened at login (or with `open -a "Canon MF4780w Print & Scan" --args --menu-bar-only`),
-the app starts in the menu bar without its window. While a job prints, macOS 27's Print Center
-shows its own printer icon in the menu bar (a Live Activity), so the app's icon
-steps aside until the job is done.
-
-Paper sizes: A4 (default), Letter, Legal, A5, B5, Executive, Statement, Foolscap,
-16K, index cards, Hagaki, and #10/DL/C5/Monarch envelopes. Mono, 600 dpi, copies,
-and collation are supported.
-
-Different printer address:
-`defaults write local.mf4700-airprint PrinterURI "socket://192.168.1.20:9100"`.
-The default is `dnssd://CanonMF4700 dnssd://*`: the printer's Bonjour name, else the
-first MF4700-series printer on the network (other printers are skipped by their
-SNMP description).
+The paper type should match what is set on the printer's panel, or the printer may stop and ask. As in Canon's
+driver, cardstock, labels, envelopes and transparencies are printed one-sided. Try a single sheet first.
 
 ## Scanning
 
-Put pages on the glass or in the feeder, then on the printer press
-**SCAN → Computer → *this Mac's name*** and pick **Color Scan**
-or **B&W Scan**. The app scans every page (the feeder if it has paper, otherwise
-the glass, 300 dpi, colour or grayscale) and saves `Scan <date> at <time>.pdf` on
-the Desktop, then opens it. A chime sounds when the PDF is saved. macOS asks once
-whether the app may use the Desktop folder.
+Put pages on the glass or in the feeder. On the printer press **SCAN > Computer > *this Mac's name*** and pick
+Color Scan or B&W Scan. The PDF is saved on the Desktop and opened.
 
-If the feeder jams or Stop is pressed on the printer, the app ends the scan,
-saves the pages finished before it, and says so. A scanner that stops responding
-is given up after about 12–30 seconds. **Cancel Scan** in the app stops a scan at
-any time.
+The feeder scans one side. For two-sided sheets, scan the stack, turn it over, scan it again, then drop both PDFs
+on **Two-Sided Scan…** in the menu.
 
-### Two-sided sheets
+![Two-Sided Scan](docs/two-sided.jpg)
 
-The feeder scans one side. Scan the stack face up, turn it over (keeping its
-order), put it back in the feeder and scan it again. Then choose **Two-Sided
-Scan…** in the menu-bar icon's menu and drop the two PDFs in its window: the first
-scan on the front pass, the second on the back pass, or both at once anywhere in
-the window (or click a pass to choose its PDF). The pages are put in order (front
-1, back 1, front 2, ...; the second scan has the backs last sheet first), saved as
-`<first scan> two-sided.pdf` next to the first scan and opened in Preview. The two
-scans are kept.
+## How it works
 
-![Two-Sided Scan with both passes dropped and the combined PDF saved](docs/two-sided.jpg)
-
-* Two files dropped together are put in scan order: the earlier one is the front
-  pass. A file dropped on a pass stays there; ⇄ swaps the passes.
-* Back sides that came out upside down (the stack turned top to bottom rather than
-  like a book page) are found from their text and turned right way up, without
-  re-encoding. **Turn Back Sides** turns them the other way, for pages without text.
-* Scans with different page counts are refused: a sheet was skipped or pulled in
-  twice.
-* From the command line: `duplexmerge` (`make duplexmerge`) takes the two newest
-  scans on the Desktop, or the two named; see [Tools](#tools).
-
-How it works: while the app is open, the bundled `mfnpscan --wait` keeps this Mac
-in the printer's computer list. It speaks the MFNP Notify protocol (UDP port 8610)
-exactly as Canon's own MF Scan Agent does: it registers the Mac's name, then polls
-every 4 seconds with one small packet, which the printer answers even in sleep mode.
-When you press Start for this Mac, the poll reply says which button you chose
-(1 Color, 2 B&W, 3/4 Custom), and `mfnpscan` pulls the pages over Canon's MFNP scan
-protocol. Quitting the app removes the Mac from the printer's list.
-
-The printer shows the Mac's name if it is plain ASCII, otherwise its local host
-name (System Settings → General → Sharing → Local hostname). Choose another name with
-`defaults write local.mf4700-airprint ScanComputerName "Office Mac"` and reopen the app.
-
-## Build
-
-```sh
-make            # encoder + scanner client (universal binaries), duplexmerge
-make test       # byte-exact check against Canon's driver output (needs jbigkit)
-./app/build.sh  # -> build/Canon MF4780w Print & Scan.app (universal, signed)
-./app/make-dmg.sh  # -> build/Canon MF4780w Print & Scan <version>.dmg, signed and notarized
-./app/Snapshot/run.sh  # renders the panel's and Two-Sided Scan's states to build/snapshots/*.png
-./app/Snapshot/make-icon.sh  # renders app/Resources/AppIcon.icns (printer on the dark stage)
+```
+any app -> macOS AirPrint -> localhost:8631 (/usr/bin/ippeveprinter, started by the app)
+        -> rastertoufr2lt (bundled encoder) -> /usr/bin/nc -> printer, port 9100
 ```
 
-Building needs the Xcode command line tools. `make test` also needs JBIG-KIT's
-`jbgtopbm` (`brew install jbigkit`).
+* The AirPrint server listens on this Mac only and nothing is offered on the network.
+* No driver, admin rights or system service is involved.
+* The printer's language is documented in [FORMAT.md](FORMAT.md).
+* For scanning, the app sends the printer a small packet every 4 seconds to stay in its computer list.
 
-Soak test: `test/soak/build.sh` builds a test copy of the app ("MF4700 Soak Test",
-its own port, folders and Bonjour name, timers 20x faster), and
-`python3 test/soak/soak.py --minutes 60 --leaks` runs it against a fake MF4700 on
-127.0.0.1 (`test/soak/fakeprinter.py`: raw print port, SNMP agent, MFNP scanner).
-It prints and scans continuously, injects faults (AirPrint server and scan listener
-crashes, printer, SNMP and scanner outages, paper jams, dropped connections, refused
-registrations), has the hidden Two-Sided Scan window combine a two-sided pair
-over and over (drop, turn the backs, swap the passes, close), checks every job,
-scan and combination against the app's log, samples memory, threads, file
-descriptors and CPU of the whole process tree, and runs `leaks`.
-`test/soak/build.sh --tsan` builds it with Thread Sanitizer (`--build build/soak-tsan`).
+## Development
 
-The disk image opens as an installer window: the app, an arrow and the Applications
-folder on a background rendered by `app/Snapshot/Snapshot.swift`, laid out by
-[dmgbuild](https://github.com/dmgbuild/dmgbuild) (`app/dmg-settings.py`; installed
-into `build/.venv` on first use).
+```sh
+make rastertoufr2lt mfnpscan duplexmerge
+make test                        # byte-exact comparison with Canon's output; needs `brew install jbigkit`
+./app/Snapshot/run.sh            # renders the app's views to build/snapshots
+```
 
-The app is AppKit with a SwiftUI panel: `app/Bridge.swift` (AirPrint server,
-Bonjour, printer status), `app/Scanner.swift` (SCAN → Computer → PDF),
-`app/Panel.swift` (the panel's views, driven by a plain `PanelModel`),
-`app/Style.swift` (its colours and components) and `app/App.swift` (window,
-menu-bar item, menus). The Two-Sided Scan window is `app/TwoSided.swift` (dropped
-files, window) and `app/TwoSidedView.swift` (its views, driven by a plain
-`TwoSidedModel`); the merge itself is the bundled helper `duplexmerge`
-(`tools/duplexmerge.swift`, with `app/Duplex.swift`).
+`tools/` has scripts to inspect, decode and compare print jobs. `test/soak` is the original project's long-running
+test; it has not been run for this fork.
 
-Releases are signed with a Developer ID and notarized by Apple. `app/build.sh` signs
-with the keychain's "Developer ID Application" identity (or `$SIGN_IDENTITY`), using
-the hardened runtime; `app/make-dmg.sh` then has the app and the disk image notarized
-and staples the tickets, with notarytool credentials stored once as a keychain
-profile (`$NOTARY_PROFILE`, see the script). Without a Developer ID both are signed
-ad hoc: such a build runs on the Mac that built it, and elsewhere only after Open
-Anyway in System Settings → Privacy & Security.
+The format was worked out by watching what Canon's driver sends. Please keep it that way: no decompiled code, and no
+Canon files in the repository. Remove names and host names from any print job before attaching it to an issue.
 
-## Remove
+## What this fork changes
 
-Switch off Open at Login (menu bar) if it is on, quit the app and delete it. Remove
-its Application Support folder and log (above), and "Canon MF4780w" in System
-Settings → Printers & Scanners.
+Based on mf4700-print-scan 2.7 ([`c3a08d7`](https://github.com/pkhr/mf4700-print-scan/commit/c3a08d75162c581ecb289f92cb0205f3d317ef70)). Changed in December 2026:
 
-## Notes
+* MF4500-series detection, names and settings
+* Two-sided printing on the long or short edge
+* Tone curves measured from the MF4500 driver, whose mid-greys are about twice as dark as the MF4700's
+* Paper types, 1200x600 dpi and Toner Save from the print dialog
+* A Print Settings menu: blurring/smudging, barcodes, white specks, page alignment
+* Fix: #10 and Monarch envelopes were refused because their sizes were off by 0.01 mm
+* Fix: the "Off" setting of the blurring/smudging correction is `FF`, not `00`
+* New printer picture and app icon, drawn from scratch
 
-* macOS Local Network privacy blocks LAN connections from non-Apple helper tools,
-  so the encoder hands its byte stream to Apple's `/usr/bin/nc` (one connection per
-  job) and reads status with `/usr/bin/snmpget`.
-* Idle, the app costs next to nothing: the printer's status is one SNMP exchange
-  from the app every 2 minutes (30 s while the panel is open, 5 s while a job
-  prints), Bonjour says when the printer comes back after being switched off, and
-  the panel's views are released when it is closed. `mfnpscan` sends the printer
-  the small poll Canon's protocol needs every 4 seconds.
-* `ippeveprinter` invents a new printer UUID on every start. The app pins one, so
-  the Mac's queue (`dnssd://…?uuid=`) keeps working across launches.
-* Cancelling a job in the Mac's print queue stops it only before it starts:
-  `ippeveprinter` cannot stop a print command that is already running, so a job
-  that has started printing finishes.
-* `app/Resources/printer-large.png` (panel) and `printer.png` (the AirPrint
-  printer's icon) are an illustration of the MF4700 series generated with Google's
-  Nano Banana Pro (Gemini 3.1 Pro image model), using Canon's product render only as
-  a reference for angle and colour (the render itself is not included), then cut out
-  of its background. It carries no logos or text. `AppIcon.icns` is built from
-  `printer-large.png`.
-* Two-Sided Scan reads the back sides' text with Vision to tell which way up they
-  are. That leaves some 250 MB in the process that used it, so the app runs the
-  bundled `duplexmerge` for each merge (and once when the window opens, so that
-  macOS has the text recognition loaded by the time both scans are in).
+## Credits
 
-## Tools
-
-* `tools/ufrinfo.py job.ufr` prints a summary: jobs, pages, paper, resolution, copies.
-* `tools/ufrdecode.py job.ufr out` decodes a job to PBM pages.
-* `tools/ufrcmp.py a.ufr b.ufr` compares jobs, ignoring timestamp, size and empty packets.
-* `tools/cpca.py` and `tools/ufrpdl.py` dump packets and PDL tokens.
-* `tools/sendjob.py HOST job.ufr` sends a job to port 9100 and watches SNMP.
-* `tools/mkraster.c` wraps PGM pages as PWG or Apple raster (test input).
-* `rastertoufr2lt --find "dnssd://CanonMF4700"` prints the printer's address and status.
-* `mfnpscan [-r 300] [-m color|gray] [-s auto|flatbed|adf] [-o dir] [-v] IP` scans to
-  `dir/page-N.pnm`. It exits with 2 when the scanner is not in Remote Scanner mode.
-  With `--wait` it first lists this Mac under SCAN → Computer and scans when Start
-  is pressed for it. Exit codes: 0 scanned, 2 not in Remote Scanner mode, 3 feeder
-  empty, 4 printer unreachable, 5 the printer stopped the scan (jam, Stop key),
-  6 cancelled (SIGTERM). Pages finished before a failure are still written and listed.
-* `duplexmerge [-o out.pdf] [--rotate auto|0|180] [--as-given] [--trash] [scan1.pdf scan2.pdf]`
-  is Two-Sided Scan on the command line (see [Two-sided sheets](#two-sided-sheets)),
-  and the app's helper for it: the two newest scans on the Desktop, or the two
-  named (the earlier one is the fronts; with `--as-given` the first named), into
-  `<first scan> two-sided.pdf`. `--rotate` overrides which way up the backs are
-  said to be by their text; `--trash` moves the two scans to the Trash. The first
-  run after a while can take ~20 seconds while macOS loads its text recognition.
-  Exit codes: 0 written, 3 the scans have different page counts, 4 the PDF could
-  not be written, 1 other errors.
+* [**pkhr**](https://github.com/pkhr) wrote [mf4700-print-scan](https://github.com/pkhr/mf4700-print-scan), on which nearly all of this is built.
+* [JBIG-KIT](https://www.cl.cam.ac.uk/~mgk25/jbigkit/) by Markus Kuhn (GPL-2.0-or-later) is included in `vendor/jbigkit`.
+* The scan client follows the MFNP protocol as documented by the [SANE](http://www.sane-project.org/) project's pixma backend.
+* The changes in this fork were written with [Claude Code](https://claude.com/claude-code).
 
 ## License
 
-Copyright (C) 2026 pkhr
+Copyright (C) 2026 pkhr (original work)<br>
+Copyright (C) 2026 mirkotomasek (changes in this fork)
 
-This program is free software: you can redistribute it and/or modify it under the
-terms of the GNU General Public License as published by the Free Software
-Foundation, either version 2 of the License, or (at your option) any later version.
-It comes with ABSOLUTELY NO WARRANTY. See [LICENSE](LICENSE).
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 2 of the License, or (at your option) any later
+version. It comes with ABSOLUTELY NO WARRANTY. See [LICENSE](LICENSE).
 
-* `vendor/jbigkit` is [JBIG-KIT](https://www.cl.cam.ac.uk/~mgk25/jbigkit/) by
-  Markus Kuhn, GPL-2.0-or-later, which is why the whole program is under the GPL.
-* `mfnpscan` follows the MFNP scan protocol as documented by the
-  [SANE](http://www.sane-project.org/) project's pixma backend.
-* The UFR II LT encoder was written from black-box observation of what Canon's
-  driver sends, and the SCAN → Computer registration from studying Canon's MF Scan
-  Agent, both for interoperability. No Canon code, drivers or files are included.
-* Canon, i-SENSYS, imageCLASS and UFR II are trademarks of Canon Inc. This project is
-  not affiliated with, endorsed or supported by Canon; the names only say which
-  printers it works with.
+Canon, i-SENSYS, imageCLASS and UFR II are trademarks of Canon Inc.; AirPrint, Mac and macOS are trademarks of Apple Inc.
+The names only say which products this works with. No Canon code, drivers or artwork are included.
