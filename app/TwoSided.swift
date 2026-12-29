@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: the Two-Sided Scan window (menu-bar icon → Two-Sided
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: the Two-Sided Scan window (menu-bar icon → Two-Sided
 // Scan…). Drop the two feeder passes of a stack of two-sided sheets (the fronts,
 // then the stack turned over) and get one PDF in page order, saved next to the
 // first scan and opened in Preview.

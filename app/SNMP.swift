@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: the printer's status over SNMP, from the app itself.
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: the printer's status over SNMP, from the app itself.
 //
 // One small UDP exchange per poll. Starting the encoder (`--find`) for it ran
 // two /usr/bin/snmpget processes each time, about 130 ms of CPU per poll.

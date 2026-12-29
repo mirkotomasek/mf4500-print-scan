@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: the printer side.
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: the printer side.
 //
-// While this app is open, the Canon MF4780w (a UFR II LT-only printer) is an
+// While this app is open, the Canon MF4500 (a UFR II LT-only printer) is an
 // AirPrint printer for this Mac only: the app runs macOS's built-in
 // /usr/bin/ippeveprinter bound to localhost, advertises it with a local-only
 // Bonjour registration, and every job is encoded by the bundled rastertoufr2lt
@@ -22,15 +23,15 @@ let queueName = "MF4700_Soak"
 let preferredPort = 18631
 let timeScale = 0.05
 #else
-let appName = "Canon MF4780w Print & Scan"
-let oldAppName = "Canon MF4780w AirPrint"           // until v2.0; its data is moved over
-let printerName = "Canon MF4780w"
-let queueName = "Canon_MF4780w"
+let appName = "Canon MF4500 Print & Scan"
+let oldAppName = "Canon MF4500 AirPrint"           // until v2.0; its data is moved over
+let printerName = "Canon MF4500 Open"
+let queueName = "Canon_MF4500_Open"
 let preferredPort = 8631
 let timeScale = 1.0
 #endif
 /// The printer's own Bonjour name first, then any MF4700-series printer on the network.
-let defaultDevice = "dnssd://CanonMF4700 dnssd://*"
+let defaultDevice = "dnssd://CanonMF4500 dnssd://*"
 
 // MARK: - Activity log
 
@@ -149,10 +150,11 @@ final class Bridge: ObservableObject {
     func start() {
         openLog()
         killOrphan()
+        PrintSettings.save()
         port = Self.freePort(from: preferredPort)
-        var conf = (try? String(contentsOf: resources.appendingPathComponent("mf4700.conf"), encoding: .utf8)) ?? ""
+        var conf = (try? String(contentsOf: resources.appendingPathComponent("mf4500.conf"), encoding: .utf8)) ?? ""
         conf += "ATTR uri printer-uuid urn:uuid:\(uuid)\n"
-        let confURL = support.appendingPathComponent("mf4700.conf")
+        let confURL = support.appendingPathComponent("mf4500.conf")
         try? conf.write(to: confURL, atomically: true, encoding: .utf8)
         launchServer(conf: confURL)
         refreshPrinter()
@@ -217,6 +219,7 @@ final class Bridge: ObservableObject {
         ]
         var env = ProcessInfo.processInfo.environment
         env["UFR2LT_DEVICE"] = device
+        env["UFR2LT_SETTINGS"] = PrintSettings.fileURL.path
         p.environment = env
         let pipe = Pipe()
         p.standardOutput = pipe
@@ -282,7 +285,7 @@ final class Bridge: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds * timeScale) { [weak self] in
             guard let self, !self.stopping, self.server?.isRunning != true else { return }
             self.port = Self.freePort(from: preferredPort)
-            self.launchServer(conf: self.support.appendingPathComponent("mf4700.conf"))
+            self.launchServer(conf: self.support.appendingPathComponent("mf4500.conf"))
         }
     }
 
@@ -315,9 +318,9 @@ final class Bridge: ObservableObject {
         add("note", "This Mac")
         add("adminurl", "http://localhost:\(port)/")
         add("pdl", "application/octet-stream,image/pwg-raster,image/urf")
-        add("URF", "V1.4,W8,RS600,CP1,IS1,MT1,PQ4,OB10")
+        add("URF", "V1.4,W8,RS600-1200,CP1,IS1,MT1-2-3-4-5,PQ3-4-5,OB10,DM1")
         add("Color", "F")
-        add("Duplex", "F")
+        add("Duplex", "T")
         add("kind", "document")
         add("PaperMax", "legal-A4")
         add("priority", "0")

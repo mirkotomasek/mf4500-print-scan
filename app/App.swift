@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: app, window and menu-bar status.
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: app, window and menu-bar status.
 
 import AppKit
 import Combine
@@ -231,7 +232,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
 
     func start() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = "CanonMF4780wStatus"        // keeps its place while hidden
+        item.autosaveName = "CanonMF4500Status"        // keeps its place while hidden
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -283,6 +284,15 @@ final class StatusItem: NSObject, NSMenuDelegate {
         action("Two-Sided Scan…") { TwoSidedWindow.shared.show() }
         action("Show \(printerName)") { PanelWindow.shared.show() }
         action("Printers & Scanners…") { openPrinterSettings() }
+        let settings = NSMenuItem(title: "Print Settings", action: nil, keyEquivalent: "")
+        settings.submenu = PrintSettings.menu { [self] sub, title, on, handler in
+            let item = NSMenuItem(title: title, action: #selector(run(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = handler
+            item.state = on ? .on : .off
+            sub.addItem(item)
+        }
+        menu.addItem(settings)
         menu.addItem(.separator())
         action("Open at Login") { LoginItem.toggle() }
         menu.items.last?.state = LoginItem.isEnabled ? .on : .off

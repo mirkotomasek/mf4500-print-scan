@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: two one-sided feeder scans of a stack of two-sided
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: two one-sided feeder scans of a stack of two-sided
 // sheets → one PDF. What the Two-Sided Scan window (TwoSided.swift) shares with
 // the helper that does the merge, duplexmerge (tools/duplexmerge.swift).
 //

@@ -1,9 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build "Canon MF4780w Print & Scan.app" (universal, signed: see identity.sh) into build/.
+# Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+# Build "Canon MF4500 Print & Scan.app" (universal, signed: see identity.sh) into build/.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-NAME="Canon MF4780w Print & Scan"
+NAME="Canon MF4500 Print & Scan"
 APP="$ROOT/build/$NAME.app"
 TMP="$ROOT/build/obj"
 
@@ -19,7 +20,7 @@ lipo -create "$TMP/app-arm64" "$TMP/app-x86_64" -output "$APP/Contents/MacOS/$NA
 cp "$ROOT/rastertoufr2lt" "$ROOT/mfnpscan" "$ROOT/duplexmerge" "$APP/Contents/MacOS/"
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/app/Resources/AppIcon.icns" "$ROOT/app/Resources/printer.png" "$ROOT/app/Resources/printer-large.png" \
-   "$ROOT/app/Resources/mf4700.conf" "$ROOT/app/Resources/Credits.rtf" "$ROOT/LICENSE" "$APP/Contents/Resources/"
+   "$ROOT/app/Resources/mf4500.conf" "$ROOT/app/Resources/Credits.rtf" "$ROOT/LICENSE" "$APP/Contents/Resources/"
 rm -rf "$TMP"
 
 # A Developer ID signs with the hardened runtime and a secure timestamp, as

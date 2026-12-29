@@ -1,12 +1,13 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Package the app as an installer disk image: build/Canon MF4780w Print & Scan <version>.dmg
+# Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+# Package the app as an installer disk image: build/Canon MF4500 Print & Scan <version>.dmg
 # — a Finder window with the app, an arrow and the Applications folder on a designed
 # background, the volume wearing the app icon. Needs dmgbuild (installed into
 # build/.venv on first use).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-NAME="Canon MF4780w Print & Scan"
+NAME="Canon MF4500 Print & Scan"
 VERSION=$(plutil -extract CFBundleShortVersionString raw "$ROOT/app/Info.plist")
 ART="$ROOT/build/dmg-art"
 DMG="$ROOT/build/$NAME $VERSION.dmg"

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
 // Renders the panel and Two-Sided Scan in typical states to PNG files, to review
 // the design without a printer:  ./app/Snapshot/run.sh [out-dir]
 
@@ -50,7 +51,7 @@ struct DMGBackground: View {
                     .position(spot)
             }
             VStack(spacing: 7) {
-                Text("Canon MF4780w Print & Scan")
+                Text("Canon MF4500 Print & Scan")
                     .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(Color(white: 0.11))
                 Text("Drag the app onto Applications to install it")
@@ -62,7 +63,7 @@ struct DMGBackground: View {
                 .stroke(Color(white: 0.24).opacity(0.72), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
                 .frame(width: 120, height: 36)
                 .position(x: (Self.appSpot.x + Self.applicationsSpot.x) / 2, y: Self.appSpot.y - 4)
-            Text("AirPrint and scanning for Canon i-SENSYS MF4700-series printers")
+            Text("AirPrint and scanning for Canon i-SENSYS MF4500-series printers")
                 .font(.system(size: 11))
                 .foregroundStyle(Color(white: 0.52))
                 .position(x: Self.size.width / 2, y: 340)

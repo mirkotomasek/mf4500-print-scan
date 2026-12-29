@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: SCAN → Computer on the printer → PDF on the Desktop.
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: SCAN → Computer on the printer → PDF on the Desktop.
 
 import AppKit
 import Combine
@@ -29,7 +30,7 @@ final class ScanController: ObservableObject {
 
     /// The name the printer shows under SCAN → Computer. The panel shows plain
     /// ASCII, so the Mac's name is used only if it is ASCII, else its local host name.
-    /// Override: defaults write local.mf4700-airprint ScanComputerName "Name"
+    /// Override: defaults write local.mf4500-airprint ScanComputerName "Name"
     static let computerName: String = {
         if let custom = UserDefaults.standard.string(forKey: "ScanComputerName"), !custom.isEmpty { return custom }
         if let name = SCDynamicStoreCopyComputerName(nil, nil) as String?,

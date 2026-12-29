@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: the Two-Sided Scan window's views, on the panel's
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: the Two-Sided Scan window's views, on the panel's
 // dark stage (Style.swift): how to scan a stack in two feeder passes on top, a
 // drop zone for each pass below, then what became of them. Views take a
 // TwoSidedModel, so they render without files (app/Snapshot).

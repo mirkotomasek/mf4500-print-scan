@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Canon MF4780w Print & Scan: the window, a dark device panel in the spirit of
+// Modified 2026-12-29 by mirkotomasek for the Canon MF4500 series.
+// Canon MF4500 Print & Scan: the window, a dark device panel in the spirit of
 // Logi Options+ (the device large on a spotlit stage, status in white type).
 // Views take a PanelModel, so they render without a printer (app/Snapshot).
 
@@ -67,7 +68,7 @@ extension PanelModel.Tone {
     }
 }
 
-/// Canon's render of the MF4700 series (from its Mac driver, transparent).
+/// A generic printer, drawn by app/Snapshot/printer-art.swift.
 enum PrinterArt {
     static let image: NSImage = {
         if let path = ProcessInfo.processInfo.environment["PANEL_ART"], let image = NSImage(contentsOfFile: path) {
@@ -137,8 +138,8 @@ struct DeviceArt: View {
     var body: some View {
         let light = tone.stageLight
         let art = Image(nsImage: PrinterArt.image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-        // the floor's pool of light is centred on the printer's base (render px ≈ 275, 432)
-        let pool = CGPoint(x: 275 * Self.k - Self.side / 2, y: 432 * Self.k - Self.side / 2)
+        // the floor's pool of light is centred on the printer's base (render px ≈ 256, 437)
+        let pool = CGPoint(x: 256 * Self.k - Self.side / 2, y: 437 * Self.k - Self.side / 2)
         ZStack {
             Ellipse()
                 .fill(light.opacity(0.13 + 0.06 * breath))
@@ -160,19 +161,12 @@ struct DeviceArt: View {
     }
 }
 
-/// A soft shadow along the render's base outline (in render pixels): the front
-/// edge runs from (60, 430) to (378, 470), the right side back to (486, 386).
+/// A soft shadow under the printer's feet (in render pixels: 60 to 452 across, 437 down).
 struct ContactShadow: View {
     var body: some View {
         GeometryReader { g in
             let k = g.size.width / 512
-            let base = Path { p in
-                p.move(to: CGPoint(x: 58 * k, y: 428 * k))
-                p.addLine(to: CGPoint(x: 378 * k, y: 472 * k))
-                p.addLine(to: CGPoint(x: 488 * k, y: 388 * k))
-                p.addLine(to: CGPoint(x: 200 * k, y: 352 * k))
-                p.closeSubpath()
-            }
+            let base = Path(ellipseIn: CGRect(x: 56 * k, y: 418 * k, width: 400 * k, height: 34 * k))
             ZStack {
                 base.fill(Color.black.opacity(0.55)).blur(radius: 14)
                 base.fill(Color.black.opacity(0.85)).blur(radius: 4)
@@ -208,7 +202,7 @@ struct InfoColumn: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 Text("CANON  i-SENSYS").foregroundStyle(Palette.label)
-                Text("MF4780w").foregroundStyle(Palette.primary)
+                Text("MF4500").foregroundStyle(Palette.primary)
             }
             .font(.system(size: 11, weight: .semibold))
             .tracking(2.6)
